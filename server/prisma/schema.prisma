@@ -24,6 +24,17 @@ enum CryptoDepositStatus {
   REJECTED
 }
 
+enum NotificationType {
+  PROFILE_UPDATED
+  PROFILE_IMAGE_UPDATED
+  TRANSFER_SENT
+  TRANSFER_RECEIVED
+  WALLET_TOP_UP
+  CRYPTO_DEPOSIT_SUBMITTED
+  CRYPTO_DEPOSIT_CONFIRMED
+  CRYPTO_DEPOSIT_REJECTED
+}
+
 model User {
   id                     String          @id @default(cuid())
   email                  String          @unique
@@ -42,6 +53,20 @@ model User {
   received               Transaction[]   @relation("Receiver")
   cryptoDeposits         CryptoDeposit[]
   reviewedCryptoDeposits CryptoDeposit[] @relation("CryptoDepositReviewer")
+  notifications          Notification[]
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String           @db.VarChar(120)
+  message   String           @db.VarChar(500)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model Wallet {
@@ -54,17 +79,19 @@ model Wallet {
 }
 
 model Transaction {
-  id         String          @id @default(cuid())
-  senderId   String
-  receiverId String
-  sender     User            @relation("Sender", fields: [senderId], references: [id])
-  receiver   User            @relation("Receiver", fields: [receiverId], references: [id])
-  amount     Int
-  currency   String          @default("USD")
-  type       TransactionType @default(TRANSFER)
-  note       String?
-  status     String          @default("COMPLETED")
-  createdAt  DateTime        @default(now())
+  id               String          @id @default(cuid())
+  senderId         String
+  receiverId       String
+  sender           User            @relation("Sender", fields: [senderId], references: [id])
+  receiver         User            @relation("Receiver", fields: [receiverId], references: [id])
+  amount           Int
+  currency         String          @default("USD")
+  receiverAmount   Int
+  receiverCurrency String          @db.VarChar(3)
+  type             TransactionType @default(TRANSFER)
+  note             String?
+  status           String          @default("COMPLETED")
+  createdAt        DateTime        @default(now())
 }
 
 model CryptoDepositAddress {

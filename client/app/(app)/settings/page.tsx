@@ -13,7 +13,14 @@ const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_PROFILE_IMAGE_LENGTH = 400_000;
 
 export default function SettingsPage() {
-  const { user, profileImage, updateProfileImage, refreshUser, signOut } = useAuth();
+  const {
+    user,
+    profileImage,
+    updateProfileImage,
+    refreshUser,
+    refreshNotificationCount,
+    signOut,
+  } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({
     name: user.name,
@@ -26,7 +33,6 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const currencyLocked = (user.wallet?.balance ?? 0) !== 0;
 
   async function handleAvatar(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -71,6 +77,7 @@ export default function SettingsPage() {
         },
       );
       updateProfileImage(result.profileImage);
+      void refreshNotificationCount();
       setMessage("Profile photo updated.");
     } catch (cause) {
       setError(
@@ -93,6 +100,7 @@ export default function SettingsPage() {
         body: JSON.stringify(form),
       });
       await refreshUser();
+      void refreshNotificationCount();
       setMessage("Profile updated.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save profile");
@@ -208,14 +216,20 @@ export default function SettingsPage() {
           <label className="mb-2 block text-base font-semibold">Currency</label>
           <CurrencySelect
             value={form.currency}
-            disabled={currencyLocked}
             onChange={(code) => setForm({ ...form, currency: code })}
           />
-          {currencyLocked && (
-            <p className="mt-2 text-xs text-gray-500">
-              Currency can be changed when your wallet balance is zero.
-            </p>
-          )}
+          <p className="mt-2 text-xs text-gray-500">
+            You can change this anytime. The balance number stays the same using
+            the 1:1 demo conversion; no real currency exchange occurs.
+          </p>
+          {form.currency === "JPY" &&
+            (user.wallet?.balance ?? 0) % 100 !== 0 && (
+              <p role="status" className="mt-2 text-xs text-amber-800">
+                JPY uses whole-number amounts. Your current balance has a
+                fractional amount, so change it to a whole-number balance before
+                switching to JPY; nothing will be rounded automatically.
+              </p>
+            )}
         </div>
 
         {message && (

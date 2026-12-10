@@ -109,9 +109,16 @@ export default function AdminPage() {
     setError(null);
     setNotice(null);
 
-    const amount = parseMoneyToMinorUnits(topUpAmount);
+    const amount = parseMoneyToMinorUnits(
+      topUpAmount,
+      user.wallet?.currency ?? "USD",
+    );
     if (amount === null) {
-      setError("Enter an amount greater than zero with no more than 2 decimals");
+      setError(
+        user.wallet?.currency === "JPY"
+          ? "Enter a whole-number top-up amount"
+          : "Enter an amount greater than zero with no more than 2 decimals",
+      );
       return;
     }
 
@@ -178,7 +185,7 @@ export default function AdminPage() {
             className={inputClass}
             type="number"
             min="0.01"
-            step="0.01"
+            step={user.wallet?.currency === "JPY" ? "1" : "0.01"}
             required
             value={topUpAmount}
             onChange={(event) => setTopUpAmount(event.target.value)}

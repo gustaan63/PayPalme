@@ -7,6 +7,7 @@ import {
   getAdminFundingUpdate,
   getInitialWalletData,
 } from "../lib/demo-funding";
+import { getCurrencyAmountPrecisionError } from "../lib/currency-transfer";
 import { profileImageSchema } from "../lib/profile-image";
 import { AuthRequest, requireAuth } from "../middleware/auth";
 
@@ -235,21 +236,53 @@ router.get("/me/profile-image", requireAuth, async (req: AuthRequest, res) => {
 
 router.put("/me/profile-image", requireAuth, async (req: AuthRequest, res) => {
   if (!req.userId) return res.status(401).json({ error: "Not authenticated" });
+  const userId = req.userId;
   const parsed = profileImageSchema.safeParse(req.body?.profileImage);
   if (!parsed.success) {
     return res.status(400).json({ error: "Choose a valid profile image" });
   }
 
-  const user = await prisma.user.update({
-    where: { id: req.userId },
-    data: { profileImage: parsed.data },
-    select: { profileImage: true },
-  });
-  return res.json({ profileImage: user.profileImage });
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const currentUser = await tx.user.findUnique({
+        where: { id: userId },
+        select: { profileImage: true },
+      });
+      if (!currentUser) {
+        throw new ProfileUpdateError("Account not found", 404);
+      }
+
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: { profileImage: parsed.data },
+        select: { profileImage: true },
+      });
+      if (currentUser.profileImage !== parsed.data) {
+        await tx.notification.create({
+          data: {
+            userId,
+            type: "PROFILE_IMAGE_UPDATED",
+            title: "Profile photo updated",
+            message: parsed.data
+              ? "Your profile photo was updated."
+              : "Your profile photo was removed.",
+          },
+        });
+      }
+      return user;
+    });
+    return res.json({ profileImage: result.profileImage });
+  } catch (error) {
+    if (error instanceof ProfileUpdateError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    throw error;
+  }
 });
 
 router.patch("/me", requireAuth, async (req: AuthRequest, res) => {
   if (!req.userId) return res.status(401).json({ error: "Not authenticated" });
+  const userId = req.userId;
   const parsed = profileSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: "Please check your profile information" });
@@ -257,28 +290,44 @@ router.patch("/me", requireAuth, async (req: AuthRequest, res) => {
 
   try {
     const user = await prisma.$transaction(async (tx) => {
+      const currentUser = await tx.user.findUnique({
+        where: { id: userId },
+        select: { name: true, phone: true, address: true },
+      });
+      if (!currentUser) {
+        throw new ProfileUpdateError("Account not found", 404);
+      }
+
       const currentWallet = await tx.wallet.findUnique({
-        where: { userId: req.userId },
+        where: { userId },
       });
       if (!currentWallet) {
         throw new ProfileUpdateError("Wallet not found", 404);
       }
 
       if (currentWallet.currency !== parsed.data.currency) {
-        const currencyUpdate = await tx.wallet.updateMany({
-          where: { userId: req.userId, balance: 0 },
+        const precisionError = getCurrencyAmountPrecisionError(
+          currentWallet.balance,
+          parsed.data.currency,
+        );
+        if (precisionError) {
+          throw new ProfileUpdateError(precisionError, 400);
+        }
+        await tx.wallet.update({
+          where: { userId },
           data: { currency: parsed.data.currency },
         });
-        if (currencyUpdate.count !== 1) {
-          throw new ProfileUpdateError(
-            "Currency can only be changed when your wallet balance is zero",
-            409,
-          );
-        }
       }
 
-      return tx.user.update({
-        where: { id: req.userId },
+      const changedFields = [
+        currentUser.name !== parsed.data.name ? "name" : null,
+        currentUser.phone !== parsed.data.phone ? "phone number" : null,
+        currentUser.address !== parsed.data.address ? "address" : null,
+        currentWallet.currency !== parsed.data.currency ? "wallet currency" : null,
+      ].filter((field): field is string => field !== null);
+
+      const updatedUser = await tx.user.update({
+        where: { id: userId },
         data: {
           name: parsed.data.name,
           phone: parsed.data.phone,
@@ -286,6 +335,20 @@ router.patch("/me", requireAuth, async (req: AuthRequest, res) => {
         },
         select: publicUserSelect,
       });
+      if (changedFields.length > 0) {
+        const currencyChanged = currentWallet.currency !== parsed.data.currency;
+        await tx.notification.create({
+          data: {
+            userId,
+            type: "PROFILE_UPDATED",
+            title: currencyChanged ? "Wallet currency changed" : "Settings updated",
+            message: currencyChanged
+              ? `Updated ${changedFields.join(", ")}. Your balance number stayed the same.`
+              : `Updated your ${changedFields.join(", ")}.`,
+          },
+        });
+      }
+      return updatedUser;
     });
     return res.json(user);
   } catch (error) {

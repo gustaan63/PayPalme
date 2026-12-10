@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Home, ArrowLeftRight, History, Bell, Settings } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 
 const items = [
   { href: "/", label: "Home", icon: Home },
@@ -14,6 +15,7 @@ const items = [
 
 export default function BottomNav() {
   const pathname = usePathname();
+  const { unreadNotificationCount } = useAuth();
 
   return (
     <nav className="fixed inset-x-0 bottom-4 z-50 mx-auto w-[calc(100%-2rem)] max-w-md">
@@ -29,7 +31,14 @@ export default function BottomNav() {
                   active ? "bg-[#3d3d3d]" : "hover:bg-white/5"
                 }`}
               >
-                <Icon size={22} strokeWidth={1.8} />
+                <span className="relative">
+                  <Icon size={22} strokeWidth={1.8} />
+                  {href === "/alerts" && unreadNotificationCount > 0 && (
+                    <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white">
+                      {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                    </span>
+                  )}
+                </span>
                 {label}
               </Link>
             </li>

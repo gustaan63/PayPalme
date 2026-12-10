@@ -8,6 +8,7 @@ import adminRoutes from "./routes/admin";
 import userRoutes from "./routes/users";
 import transferRoutes from "./routes/transfers";
 import cryptoDepositRoutes from "./routes/crypto-deposits";
+import alertRoutes from "./routes/alerts";
 
 if (!process.env.JWT_SECRET) {
   throw new Error("JWT_SECRET must be set before starting the API");
@@ -31,6 +32,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/transfers", transferRoutes);
 app.use("/api/crypto-deposits", cryptoDepositRoutes);
+app.use("/api/alerts", alertRoutes);
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
 
 app.use(

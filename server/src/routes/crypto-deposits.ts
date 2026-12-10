@@ -48,35 +48,50 @@ router.post("/requests", async (req: AuthRequest, res) => {
       error: "Choose an address and enter a valid amount and transaction ID",
     });
   }
-
-  const address = await prisma.cryptoDepositAddress.findFirst({
-    where: { id: parsed.data.addressId, enabled: true },
-    select: { asset: true, network: true, address: true },
-  });
-  if (!address) {
-    return res.status(404).json({ error: "That deposit method is unavailable" });
-  }
+  const userId = req.userId;
 
   try {
-    const request = await prisma.cryptoDeposit.create({
-      data: {
-        userId: req.userId,
-        asset: address.asset,
-        network: address.network,
-        depositAddress: address.address,
-        amount: parsed.data.amount,
-        transactionHash: parsed.data.transactionHash,
-      },
-      select: {
-        id: true,
-        asset: true,
-        network: true,
-        amount: true,
-        transactionHash: true,
-        status: true,
-        createdAt: true,
-      },
+    const request = await prisma.$transaction(async (tx) => {
+      const address = await tx.cryptoDepositAddress.findFirst({
+        where: { id: parsed.data.addressId, enabled: true },
+        select: { asset: true, network: true, address: true },
+      });
+      if (!address) {
+        return null;
+      }
+
+      const deposit = await tx.cryptoDeposit.create({
+        data: {
+          userId,
+          asset: address.asset,
+          network: address.network,
+          depositAddress: address.address,
+          amount: parsed.data.amount,
+          transactionHash: parsed.data.transactionHash,
+        },
+        select: {
+          id: true,
+          asset: true,
+          network: true,
+          amount: true,
+          transactionHash: true,
+          status: true,
+          createdAt: true,
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId,
+          type: "CRYPTO_DEPOSIT_SUBMITTED",
+          title: "Crypto deposit submitted",
+          message: `Your ${parsed.data.amount} ${address.asset} deposit on ${address.network} is waiting for admin review.`,
+        },
+      });
+      return deposit;
     });
+    if (!request) {
+      return res.status(404).json({ error: "That deposit method is unavailable" });
+    }
     return res.status(201).json(request);
   } catch (error) {
     if (

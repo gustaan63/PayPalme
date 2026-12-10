@@ -9,6 +9,10 @@ import {
   cryptoAddressSchema,
   cryptoDepositApprovalSchema,
 } from "../lib/crypto-deposits";
+import {
+  formatCurrencyAmount,
+  getCurrencyAmountPrecisionError,
+} from "../lib/currency-transfer";
 import { AuthRequest, requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -64,6 +68,13 @@ router.post("/wallet/top-up", async (req: AuthRequest, res) => {
       if (!wallet) {
         throw new AdminActionError("Admin wallet not found", 404);
       }
+      const precisionError = getCurrencyAmountPrecisionError(
+        amount,
+        wallet.currency,
+      );
+      if (precisionError) {
+        throw new AdminActionError(precisionError, 400);
+      }
 
       const validationError = getTopUpValidationError(wallet.balance, amount);
       if (validationError === "INVALID_AMOUNT") {
@@ -90,12 +101,14 @@ router.post("/wallet/top-up", async (req: AuthRequest, res) => {
         );
       }
 
-      return tx.transaction.create({
+      const transaction = await tx.transaction.create({
         data: {
           senderId: adminId,
           receiverId: adminId,
           amount,
           currency: wallet.currency,
+          receiverAmount: amount,
+          receiverCurrency: wallet.currency,
           type: "TOP_UP",
           note: "Admin demo balance top-up",
         },
@@ -104,6 +117,15 @@ router.post("/wallet/top-up", async (req: AuthRequest, res) => {
           receiver: { select: { id: true, name: true, email: true } },
         },
       });
+      await tx.notification.create({
+        data: {
+          userId: adminId,
+          type: "WALLET_TOP_UP",
+          title: "Demo balance added",
+          message: `${formatCurrencyAmount(amount, wallet.currency)} was added to your demo wallet.`,
+        },
+      });
+      return transaction;
     }, { timeout: 15_000 });
 
     return res.status(201).json(transaction);
@@ -281,15 +303,35 @@ router.patch(
     if (typeof depositId !== "string") {
       return res.status(400).json({ error: "Invalid deposit request identifier" });
     }
-    const result = await prisma.cryptoDeposit.updateMany({
-      where: { id: depositId, status: "PENDING" },
-      data: {
-        status: "REJECTED",
-        reviewedAt: new Date(),
-        reviewedById: req.userId,
-      },
+    const adminId = req.userId;
+    const rejected = await prisma.$transaction(async (tx) => {
+      const result = await tx.cryptoDeposit.updateMany({
+        where: { id: depositId, status: "PENDING" },
+        data: {
+          status: "REJECTED",
+          reviewedAt: new Date(),
+          reviewedById: adminId,
+        },
+      });
+      if (result.count !== 1) return false;
+      const deposit = await tx.cryptoDeposit.findUnique({
+        where: { id: depositId },
+        select: { userId: true, asset: true, network: true, amount: true },
+      });
+      if (!deposit) {
+        throw new AdminActionError("Deposit request not found", 404);
+      }
+      await tx.notification.create({
+        data: {
+          userId: deposit.userId,
+          type: "CRYPTO_DEPOSIT_REJECTED",
+          title: "Crypto deposit rejected",
+          message: `Your ${deposit.amount} ${deposit.asset} deposit on ${deposit.network} was rejected after review.`,
+        },
+      });
+      return true;
     });
-    if (result.count !== 1) {
+    if (!rejected) {
       return res.status(409).json({
         error: "Deposit request was not found or has already been reviewed",
       });
@@ -344,6 +386,13 @@ router.patch(
         }
 
         const { creditAmount } = parsed.data;
+        const precisionError = getCurrencyAmountPrecisionError(
+          creditAmount,
+          wallet.currency,
+        );
+        if (precisionError) {
+          throw new AdminActionError(precisionError, 400);
+        }
         if (wallet.balance > MAX_WALLET_BALANCE - creditAmount) {
           throw new AdminActionError(
             "This credit would exceed the user's maximum wallet balance",
@@ -389,10 +438,20 @@ router.patch(
             receiverId: deposit.userId,
             amount: creditAmount,
             currency: wallet.currency,
+            receiverAmount: creditAmount,
+            receiverCurrency: wallet.currency,
             type: "CRYPTO_DEPOSIT",
             note: `Crypto deposit: ${deposit.amount} ${deposit.asset} on ${deposit.network}`,
           },
           select: { id: true },
+        });
+        await tx.notification.create({
+          data: {
+            userId: deposit.userId,
+            type: "CRYPTO_DEPOSIT_CONFIRMED",
+            title: "Crypto deposit confirmed",
+            message: `${deposit.amount} ${deposit.asset} on ${deposit.network} was confirmed. ${formatCurrencyAmount(creditAmount, wallet.currency)} was credited to your wallet.`,
+          },
         });
 
         return {

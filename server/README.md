@@ -47,3 +47,19 @@ wallet and transaction history.
 
 The client also needs `NEXT_PUBLIC_API_URL=http://localhost:5000` in its
 environment (see `client/.env.example`).
+
+Transfers between different wallet currencies use a fixed 1:1 demo conversion:
+the numeric amount debited from the sender is the numeric amount credited to
+the recipient in their currency. No live rate or fee is applied. Transfers
+involving JPY require a whole-number amount and are rejected rather than
+silently rounded. Transaction history stores the sender and recipient amounts
+and currencies separately.
+
+Users may change their wallet currency at any time. The numeric balance stays
+unchanged under the same 1:1 demo rule, and historical transactions retain
+their original currencies. Changing to JPY is rejected if the current balance
+contains a fractional JPY unit; the app never silently rounds a wallet balance.
+
+The Alerts page stores notifications for profile and profile-photo changes,
+sent and received transfers, demo wallet top-ups, and crypto deposit submission
+or review. Unread alerts are counted in the navigation and can be marked read.

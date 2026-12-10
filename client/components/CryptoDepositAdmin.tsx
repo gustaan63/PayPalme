@@ -167,7 +167,10 @@ export default function CryptoDepositAdmin() {
   async function confirmDeposit(deposit: CryptoDeposit) {
     setError(null);
     setNotice(null);
-    const creditAmount = parseMoneyToMinorUnits(creditAmounts[deposit.id] ?? "");
+    const creditAmount = parseMoneyToMinorUnits(
+      creditAmounts[deposit.id] ?? "",
+      deposit.user.wallet?.currency ?? "USD",
+    );
     if (creditAmount === null) {
       setError("Enter the amount to credit in the user's account currency.");
       return;
@@ -405,7 +408,7 @@ export default function CryptoDepositAdmin() {
                   className={inputClass}
                   type="number"
                   min="0.01"
-                  step="0.01"
+                  step={deposit.user.wallet?.currency === "JPY" ? "1" : "0.01"}
                   required
                   value={creditAmounts[deposit.id] ?? ""}
                   onChange={(event) =>

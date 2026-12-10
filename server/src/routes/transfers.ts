@@ -1,6 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import {
+  formatCurrencyAmount,
+  getCurrencyTransferAmountError,
+  getOneToOneRecipientAmount,
+} from "../lib/currency-transfer";
 import { getTransferHoldError } from "../lib/transfer-policy";
 import { AuthRequest, requireAuth } from "../middleware/auth";
 
@@ -62,9 +67,15 @@ router.post("/", requireAuth, async (req: AuthRequest, res) => {
       if (recipient.id === senderId) {
         throw new TransferError("You cannot send money to yourself", 400);
       }
-      if (sender.currency !== recipient.wallet.currency) {
-        throw new TransferError("Sender and recipient must use the same currency", 400);
+      const currencyAmountError = getCurrencyTransferAmountError(
+        amount,
+        sender.currency,
+        recipient.wallet.currency,
+      );
+      if (currencyAmountError) {
+        throw new TransferError(currencyAmountError, 400);
       }
+      const recipientAmount = getOneToOneRecipientAmount(amount);
 
       const debit = await tx.wallet.updateMany({
         where: {
@@ -85,10 +96,10 @@ router.post("/", requireAuth, async (req: AuthRequest, res) => {
       const credit = await tx.wallet.updateMany({
         where: {
           id: recipient.wallet.id,
-          currency: sender.currency,
-          balance: { lte: 2_147_483_647 - amount },
+          currency: recipient.wallet.currency,
+          balance: { lte: 2_147_483_647 - recipientAmount },
         },
-        data: { balance: { increment: amount } },
+        data: { balance: { increment: recipientAmount } },
       });
       if (credit.count !== 1) {
         throw new TransferError("Recipient wallet balance limit reached", 409);
@@ -101,12 +112,31 @@ router.post("/", requireAuth, async (req: AuthRequest, res) => {
           receiverId: recipient.id,
           amount,
           currency: sender.currency,
+          receiverAmount: recipientAmount,
+          receiverCurrency: recipient.wallet.currency,
           note: note || null,
         },
         include: {
           sender: { select: { id: true, name: true, email: true } },
           receiver: { select: { id: true, name: true, email: true } },
         },
+      });
+
+      await tx.notification.createMany({
+        data: [
+          {
+            userId: senderId,
+            type: "TRANSFER_SENT",
+            title: "Transfer sent",
+            message: `You sent ${formatCurrencyAmount(amount, sender.currency)} to ${recipient.name}. They received ${formatCurrencyAmount(recipientAmount, recipient.wallet.currency)} `,
+          },
+          {
+            userId: recipient.id,
+            type: "TRANSFER_RECEIVED",
+            title: "Money received",
+            message: `You received ${formatCurrencyAmount(recipientAmount, recipient.wallet.currency)} from ${sender.user.name}. The sender sent ${formatCurrencyAmount(amount, sender.currency)} `,
+          },
+        ],
       });
 
       return transaction;

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --import tsx --test src/lib/crypto-deposits.test.ts src/lib/demo-funding.test.ts src/lib/profile-image.test.ts src/lib/transfer-policy.test.ts src/lib/wallet-top-up.test.ts",
+    "test": "node --import tsx --test src/lib/crypto-deposits.test.ts src/lib/currency-transfer.test.ts src/lib/demo-funding.test.ts src/lib/profile-image.test.ts src/lib/transfer-policy.test.ts src/lib/wallet-top-up.test.ts",
     "dev": "tsx watch src/index.ts"
   },
   "keywords": [],

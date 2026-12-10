@@ -10,12 +10,15 @@ type Recipient = {
   id: string;
   name: string;
   email: string;
+  wallet: { currency: string };
 };
 
 type Transfer = {
   id: string;
   amount: number;
   currency: string;
+  receiverAmount: number;
+  receiverCurrency: string;
 };
 
 const inputClass =
@@ -60,9 +63,20 @@ export default function TransferPage() {
       setError("Find and confirm the recipient before sending");
       return;
     }
-    const amountInMinorUnits = parseMoneyToMinorUnits(amount);
+    const amountInMinorUnits = parseMoneyToMinorUnits(amount, currency);
     if (amountInMinorUnits === null) {
-      setError("Enter an amount greater than zero with no more than 2 decimals");
+      setError(
+        currency === "JPY"
+          ? "Enter a whole-number amount for a JPY wallet"
+          : "Enter an amount greater than zero with no more than 2 decimals",
+      );
+      return;
+    }
+    if (
+      recipient.wallet.currency === "JPY" &&
+      amountInMinorUnits % 100 !== 0
+    ) {
+      setError("Transfers to JPY wallets must be whole-number amounts");
       return;
     }
     if (amountInMinorUnits > (user.wallet?.balance ?? 0)) {
@@ -84,7 +98,7 @@ export default function TransferPage() {
       setAmount("");
       setNote("");
       setMessage(
-        `${formatMoney(transfer.amount / 100, transfer.currency)} sent to ${recipient.name}.`,
+        `You sent ${formatMoney(transfer.amount / 100, transfer.currency)}. ${recipient.name} receives ${formatMoney(transfer.receiverAmount / 100, transfer.receiverCurrency)}.`,
       );
     } catch (cause) {
       setError(
@@ -147,6 +161,9 @@ export default function TransferPage() {
             <p className="text-sm text-gray-500">Sending to</p>
             <p className="font-semibold">{recipient.name}</p>
             <p className="text-sm text-gray-600">{recipient.email}</p>
+            <p className="mt-1 text-xs text-gray-600">
+              Their wallet currency: {recipient.wallet.currency}
+            </p>
           </div>
         )}
       </form>
@@ -164,13 +181,35 @@ export default function TransferPage() {
               id="amount"
               className={inputClass}
               type="number"
-              min="0.01"
-              step="0.01"
+              min={currency === "JPY" ? "1" : "0.01"}
+              step={currency === "JPY" ? "1" : "0.01"}
               required
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
-              placeholder="0.00"
+              placeholder={currency === "JPY" ? "0" : "0.00"}
             />
+            {amount && recipient && (
+              <p className="mt-2 text-sm text-gray-600">
+                {(() => {
+                  const amountInMinorUnits = parseMoneyToMinorUnits(amount, currency);
+                  if (amountInMinorUnits === null) {
+                    return currency === "JPY"
+                      ? "Enter a whole-number amount for JPY."
+                      : "Enter a valid amount.";
+                  }
+                  if (
+                    recipient.wallet.currency === "JPY" &&
+                    amountInMinorUnits % 100 !== 0
+                  ) {
+                    return "JPY wallets accept whole-number amounts only.";
+                  }
+                  return `Recipient receives ${formatMoney(
+                    amountInMinorUnits / 100,
+                    recipient.wallet.currency,
+                  )} .`;
+                })()}
+              </p>
+            )}
           </div>
           <div>
             <label htmlFor="note" className="mb-2 block font-semibold">
